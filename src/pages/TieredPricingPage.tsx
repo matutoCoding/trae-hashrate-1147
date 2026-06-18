@@ -2,41 +2,58 @@ import React, { useState, useMemo } from 'react';
 import {
   Table, Button, Tag, Modal, Form, Input, InputNumber, Switch, Space,
   message, Row, Col, Card, Slider, Progress, Alert, Divider, Typography,
-  Select, Popconfirm
+  Select, Popconfirm, List, Empty
 } from 'antd';
 import {
   PlusOutlined, EditOutlined, DeleteOutlined, CalculatorOutlined,
-  ThunderboltOutlined, RocketOutlined, ExclamationCircleOutlined
+  ThunderboltOutlined, RocketOutlined, ExclamationCircleOutlined,
+  CheckCircleFilled, CloseCircleFilled, ReloadOutlined
 } from '@ant-design/icons';
 import { useAppStore } from '../store/useAppStore';
-import type { PricingTier } from '../types';
+import type { PricingTier, TierValidationError } from '../types';
 import dayjs from 'dayjs';
 
 const { Title, Text } = Typography;
+
+const errorLabelMap: Record<TierValidationError['type'], { title: string; icon: React.ReactNode; type: 'error' | 'warning' }> = {
+  notStartFromOne: { title: '首档必须从第 1 次开始', icon: <CloseCircleFilled />, type: 'error' },
+  overlap: { title: '档位区间存在重叠或区间无效（最大值小于最小值）', icon: <CloseCircleFilled />, type: 'error' },
+  gap: { title: '档位区间存在断档（不连续）', icon: <CloseCircleFilled />, type: 'error' },
+  priceIncrease: { title: '价格随档位递增（应当越用越便宜）', icon: <CloseCircleFilled />, type: 'error' },
+  unlimitedNotLast: { title: '不限次档位必须且只能有 1 个，并放在最后', icon: <CloseCircleFilled />, type: 'error' }
+};
 
 const TieredPricingPage: React.FC = () => {
   const [modalVisible, setModalVisible] = useState(false);
   const [editingTier, setEditingTier] = useState<PricingTier | null>(null);
   const [form] = Form.useForm();
+  const [submitErrors, setSubmitErrors] = useState<TierValidationError[]>([]);
 
   const [simulateTimes, setSimulateTimes] = useState<number>(10);
   const [selectedOwnerId, setSelectedOwnerId] = useState<string>('');
 
   const pricingTiers = useAppStore((s) => s.pricingTiers);
   const owners = useAppStore((s) => s.owners);
-  const swapRecords = useAppStore((s) => s.swapRecords);
+  const bills = useAppStore((s) => s.bills);
   const addPricingTier = useAppStore((s) => s.addPricingTier);
   const updatePricingTier = useAppStore((s) => s.updatePricingTier);
   const deletePricingTier = useAppStore((s) => s.deletePricingTier);
   const calculateTieredPrice = useAppStore((s) => s.calculateTieredPrice);
   const getNextTierInfo = useAppStore((s) => s.getNextTierInfo);
   const getMonthlySwapCount = useAppStore((s) => s.getMonthlySwapCount);
+  const validatePricingTiers = useAppStore((s) => s.validatePricingTiers);
+  const regenerateAllBills = useAppStore((s) => s.regenerateAllBills);
 
-  const sortedTiers = [...pricingTiers].sort((a, b) => a.minTimes - b.minTimes);
+  const sortedTiers = useMemo(() => [...pricingTiers].sort((a, b) => a.minTimes - b.minTimes), [pricingTiers]);
+
+  const realtimeValidation = useMemo(() => validatePricingTiers(sortedTiers), [sortedTiers, validatePricingTiers]);
 
   const simulation = useMemo(() => calculateTieredPrice(simulateTimes), [simulateTimes, calculateTieredPrice]);
 
   const currentMonth = dayjs().format('YYYY-MM');
+  const totalBills = bills.length;
+  const paidAmount = bills.filter((b) => b.status === 'paid').reduce((s, b) => s + b.totalAmount, 0);
+  const pendingAmount = bills.filter((b) => b.status === 'pending').reduce((s, b) => s + b.totalAmount, 0);
 
   const selectedOwner = owners.find((o) => o.id === selectedOwnerId);
   const ownerSwapCount = selectedOwner ? getMonthlySwapCount(selectedOwner.id, currentMonth) : 0;
@@ -44,13 +61,15 @@ const TieredPricingPage: React.FC = () => {
 
   const handleAdd = () => {
     setEditingTier(null);
+    setSubmitErrors([]);
     form.resetFields();
-    form.setFieldsValue({ isUnlimited: false });
+    form.setFieldsValue({ isUnlimited: false, minTimes: 1, unitPrice: 80 });
     setModalVisible(true);
   };
 
   const handleEdit = (tier: PricingTier) => {
     setEditingTier(tier);
+    setSubmitErrors([]);
     form.setFieldsValue({
       ...tier,
       isUnlimited: tier.isUnlimited || false
@@ -68,14 +87,21 @@ const TieredPricingPage: React.FC = () => {
         unitPrice: values.unitPrice,
         isUnlimited: values.isUnlimited
       };
+      let result: { ok: boolean; errors: TierValidationError[] };
       if (editingTier) {
-        updatePricingTier(editingTier.id, data);
-        message.success('档位更新成功');
+        result = updatePricingTier(editingTier.id, data) as any;
       } else {
-        addPricingTier(data);
-        message.success('档位添加成功');
+        result = addPricingTier(data) as any;
       }
+      if (result && result.ok === false) {
+        setSubmitErrors(result.errors);
+        message.error(`档位配置校验未通过，共 ${result.errors.length} 项问题，请检查。`);
+        return;
+      }
+      if (editingTier) message.success('档位更新成功，所有账单已按新规则重算');
+      else message.success('档位添加成功，所有账单已按新规则重算');
       setModalVisible(false);
+      setSubmitErrors([]);
     } catch (err) {
       // validation error
     }
@@ -115,7 +141,18 @@ const TieredPricingPage: React.FC = () => {
       render: (_: unknown, r: PricingTier) => (
         <Space size="small">
           <Button type="link" size="small" icon={<EditOutlined />} onClick={() => handleEdit(r)}>编辑</Button>
-          <Popconfirm title="确定删除该档位？" onConfirm={() => { deletePricingTier(r.id); message.success('删除成功'); }}>
+          <Popconfirm
+            title="确定删除该档位？"
+            description="删除后系统会自动按剩余档位重算所有账单。"
+            onConfirm={() => {
+              const result = deletePricingTier(r.id) as any;
+              if (result && result.ok === false) {
+                message.error(`删除后校验未通过：${result.errors.map((e) => errorLabelMap[e.type].title).join('；')}`);
+              } else {
+                message.success('删除成功，所有账单已按新档位重算');
+              }
+            }}
+          >
             <Button type="link" size="small" danger icon={<DeleteOutlined />}>删除</Button>
           </Popconfirm>
         </Space>
@@ -125,6 +162,72 @@ const TieredPricingPage: React.FC = () => {
 
   return (
     <div>
+      <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
+        <Col xs={24} sm={8}>
+          <Card size="small"><Statistic label="当前档位" value={sortedTiers.length} suffix="档" /></Card>
+        </Col>
+        <Col xs={24} sm={8}>
+          <Card size="small"><Statistic label="账单数量" value={totalBills} suffix="份" /></Card>
+        </Col>
+        <Col xs={24} sm={8}>
+          <Card size="small">
+            <Row gutter={8}>
+              <Col span={12}><div style={{ textAlign: 'center' }}><div style={{ fontSize: 14, fontWeight: 600, color: '#52c41a' }}>¥{paidAmount.toFixed(0)}</div><div style={{ fontSize: 12, color: '#999' }}>已收款</div></div></Col>
+              <Col span={12}><div style={{ textAlign: 'center' }}><div style={{ fontSize: 14, fontWeight: 600, color: '#fa8c16' }}>¥{pendingAmount.toFixed(0)}</div><div style={{ fontSize: 12, color: '#999' }}>待收款</div></div></Col>
+            </Row>
+          </Card>
+        </Col>
+      </Row>
+
+      {sortedTiers.length > 0 && (
+        <Card size="small" style={{ marginBottom: 16 }}>
+          <Row justify="space-between" align="middle" style={{ marginBottom: 12 }}>
+            <Col>
+              <Space>
+                <Text strong>档位配置全局校验</Text>
+                {realtimeValidation.length === 0 ? (
+                  <Tag color="success" icon={<CheckCircleFilled />}>全部校验通过</Tag>
+                ) : (
+                  <Tag color="error" icon={<CloseCircleFilled />}>{realtimeValidation.length} 项问题</Tag>
+                )}
+              </Space>
+            </Col>
+            <Col>
+              <Space>
+                <Button size="small" icon={<ReloadOutlined />} onClick={() => { regenerateAllBills(); message.success('账单已按当前档位重算'); }}>立即重算账单</Button>
+              </Space>
+            </Col>
+          </Row>
+          {realtimeValidation.length > 0 ? (
+            <List
+              size="small"
+              dataSource={realtimeValidation}
+              renderItem={(e) => {
+                const meta = errorLabelMap[e.type];
+                const badNames = e.tierIds
+                  .map((id) => sortedTiers.find((t) => t.id === id)?.tierName)
+                  .filter(Boolean)
+                  .map((n) => `「${n}」`)
+                  .join('、');
+                return (
+                  <List.Item>
+                    <Alert
+                      type={meta.type}
+                      showIcon
+                      icon={meta.icon}
+                      message={meta.title}
+                      description={badNames ? `涉及档位：${badNames}` : '请调整档位配置'}
+                    />
+                  </List.Item>
+                );
+              }}
+            />
+          ) : (
+            <Empty description={false} style={{ height: 20, padding: 0 }} image={null} />
+          )}
+        </Card>
+      )}
+
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={14}>
           <Card
@@ -330,10 +433,38 @@ const TieredPricingPage: React.FC = () => {
         title={editingTier ? '编辑计费档位' : '新增计费档位'}
         open={modalVisible}
         onOk={handleSubmit}
-        onCancel={() => setModalVisible(false)}
-        width={480}
+        onCancel={() => { setModalVisible(false); setSubmitErrors([]); }}
+        width={560}
         destroyOnClose
       >
+        <Alert
+          type="info"
+          showIcon
+          message="档位配置会自动校验"
+          description="保存时会检查区间连续性、价格单调性等，如不通过不会入库；保存成功后所有账单将自动按新规则重算。"
+          style={{ marginBottom: 16 }}
+        />
+        {submitErrors.length > 0 && (
+          <Alert
+            type="error"
+            showIcon
+            message={`校验未通过（${submitErrors.length} 项）`}
+            description={
+              <ul style={{ margin: '8px 0 0 16px', padding: 0 }}>
+                {submitErrors.map((e, idx) => {
+                  const meta = errorLabelMap[e.type];
+                  const badNames = e.tierIds
+                    .map((id) => sortedTiers.find((t) => t.id === id)?.tierName || editingTier?.id === id ? (editingTier?.tierName || '') : '新增档位')
+                    .filter(Boolean)
+                    .map((n) => `「${n}」`)
+                    .join('、');
+                  return <li key={idx}>{meta.title} {badNames}</li>;
+                })}
+              </ul>
+            }
+            style={{ marginBottom: 16 }}
+          />
+        )}
         <Form form={form} layout="vertical">
           <Form.Item name="tierName" label="档位名称" rules={[{ required: true, message: '请输入档位名称' }]}>
             <Input placeholder="如：第一档（1-5次）" />
@@ -341,7 +472,7 @@ const TieredPricingPage: React.FC = () => {
           <Row gutter={16}>
             <Col span={12}>
               <Form.Item name="minTimes" label="起始次数（含）" rules={[{ required: true, message: '请输入' }]}>
-                <InputNumber min={1} style={{ width: '100%' }} placeholder="最小次数" />
+                <InputNumber min={1} style={{ width: '100%' }} placeholder="最小次数" addonAfter="次" />
               </Form.Item>
             </Col>
             <Col span={12}>
@@ -349,21 +480,21 @@ const TieredPricingPage: React.FC = () => {
                 {({ getFieldValue }) =>
                   !getFieldValue('isUnlimited') ? (
                     <Form.Item name="maxTimes" label="结束次数（含）" rules={[{ required: true, message: '请输入' }]}>
-                      <InputNumber min={1} style={{ width: '100%' }} placeholder="最大次数" />
+                      <InputNumber min={1} style={{ width: '100%' }} placeholder="最大次数" addonAfter="次" />
                     </Form.Item>
                   ) : (
                     <Form.Item label="结束次数">
-                      <Input value="不限次" disabled />
+                      <Input value="不限次（超出的次数全部按此价）" disabled />
                     </Form.Item>
                   )
                 }
               </Form.Item>
             </Col>
           </Row>
-          <Form.Item name="isUnlimited" label="不限次档位" valuePropName="checked">
+          <Form.Item name="isUnlimited" label="不限次档位" valuePropName="checked" extra="建议最后一档设为不限次，防止溢出无法计费">
             <Switch />
           </Form.Item>
-          <Form.Item name="unitPrice" label="单价（元）" rules={[{ required: true, message: '请输入单价' }]}>
+          <Form.Item name="unitPrice" label="单价（元）" rules={[{ required: true, message: '请输入单价' }]} extra="业务规则：次数越多单价越便宜">
             <InputNumber min={0} step={0.5} style={{ width: '100%' }} placeholder="单次换电价格" prefix="¥" />
           </Form.Item>
         </Form>
@@ -371,5 +502,12 @@ const TieredPricingPage: React.FC = () => {
     </div>
   );
 };
+
+const Statistic = ({ label, value, suffix, valueStyle }: { label: string; value: number | string; suffix?: string; valueStyle?: React.CSSProperties }) => (
+  <div style={{ textAlign: 'center' }}>
+    <div style={{ fontSize: 22, fontWeight: 700, color: '#1677ff', ...valueStyle }}>{value}{suffix && <span style={{ fontSize: 12, color: '#999', fontWeight: 400, marginLeft: 4 }}>{suffix}</span>}</div>
+    <div style={{ fontSize: 12, color: '#999' }}>{label}</div>
+  </div>
+);
 
 export default TieredPricingPage;

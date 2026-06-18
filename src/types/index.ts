@@ -32,6 +32,44 @@ export interface RecallNotice {
   status: 'draft' | 'sent' | 'completed';
   createdAt: string;
   sentAt?: string;
+  recallTaskId?: string;
+}
+
+export type StationRecallStatus = 'pending' | 'notified' | 'recycled';
+export type OwnerRecallStatus = 'pending' | 'notified' | 'processed';
+
+export interface StationRecallItem {
+  stationId: string;
+  stationName: string;
+  address: string;
+  phone: string;
+  quantity: number;
+  status: StationRecallStatus;
+  notifiedAt?: string;
+  recycledAt?: string;
+}
+
+export interface OwnerRecallItem {
+  ownerId: string;
+  ownerName: string;
+  phone: string;
+  flowDate: string;
+  flowId: string;
+  status: OwnerRecallStatus;
+  notifiedAt?: string;
+  processedAt?: string;
+}
+
+export interface RecallTask {
+  id: string;
+  batchNo: string;
+  manufacturer: string;
+  remark?: string;
+  createdAt: string;
+  stations: StationRecallItem[];
+  owners: OwnerRecallItem[];
+  overallStatus: 'pending' | 'processing' | 'completed';
+  completedAt?: string;
 }
 
 export interface PricingTier {
@@ -81,4 +119,10 @@ export interface Owner {
   name: string;
   phone: string;
   carPlate: string;
+}
+
+export interface TierValidationError {
+  type: 'overlap' | 'gap' | 'notStartFromOne' | 'priceIncrease' | 'unlimitedNotLast';
+  message: string;
+  ids?: string[];
 }
