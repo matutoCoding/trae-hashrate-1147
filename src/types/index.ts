@@ -102,7 +102,7 @@ export interface Bill {
   totalTimes: number;
   tierDetails: { tierName: string; times: number; unitPrice: number; subtotal: number }[];
   totalAmount: number;
-  status: 'unpaid' | 'paid';
+  status: 'unpaid' | 'paid' | 'pending';
   createdAt: string;
   paidAt?: string;
 }

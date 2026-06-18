@@ -204,11 +204,16 @@ const TieredPricingPage: React.FC = () => {
               dataSource={realtimeValidation}
               renderItem={(e) => {
                 const meta = errorLabelMap[e.type];
-                const badNames = e.tierIds
+                const ids = e.ids || [];
+                const badNames = ids
                   .map((id) => sortedTiers.find((t) => t.id === id)?.tierName)
                   .filter(Boolean)
                   .map((n) => `「${n}」`)
                   .join('、');
+                const descParts: string[] = [];
+                if (badNames) descParts.push(`涉及档位：${badNames}`);
+                if (e.message) descParts.push(e.message);
+                const description = descParts.length > 0 ? descParts.join('。') : '请调整档位配置';
                 return (
                   <List.Item>
                     <Alert
@@ -216,7 +221,7 @@ const TieredPricingPage: React.FC = () => {
                       showIcon
                       icon={meta.icon}
                       message={meta.title}
-                      description={badNames ? `涉及档位：${badNames}` : '请调整档位配置'}
+                      description={description}
                     />
                   </List.Item>
                 );
@@ -453,12 +458,21 @@ const TieredPricingPage: React.FC = () => {
               <ul style={{ margin: '8px 0 0 16px', padding: 0 }}>
                 {submitErrors.map((e, idx) => {
                   const meta = errorLabelMap[e.type];
-                  const badNames = e.tierIds
-                    .map((id) => sortedTiers.find((t) => t.id === id)?.tierName || editingTier?.id === id ? (editingTier?.tierName || '') : '新增档位')
+                  const ids = e.ids || [];
+                  const badNames = ids
+                    .map((id) => {
+                      const found = sortedTiers.find((t) => t.id === id)?.tierName;
+                      if (found) return found;
+                      if (editingTier && editingTier.id === id) return editingTier.tierName;
+                      return '新增/编辑档位';
+                    })
                     .filter(Boolean)
                     .map((n) => `「${n}」`)
                     .join('、');
-                  return <li key={idx}>{meta.title} {badNames}</li>;
+                  const lineParts: string[] = [meta.title];
+                  if (badNames) lineParts.push(`涉及档位：${badNames}`);
+                  if (e.message) lineParts.push(e.message);
+                  return <li key={idx} style={{ marginBottom: idx < submitErrors.length - 1 ? 6 : 0 }}>{lineParts.join('，')}</li>;
                 })}
               </ul>
             }

@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import {
   Table, Button, Tag, Modal, Form, Select, Space, message, Card, Row, Col,
-  Descriptions, Divider, Typography, Statistic, List, Empty
+  Descriptions, Divider, Typography, Statistic, List, Empty, Alert
 } from 'antd';
 import {
   FileTextOutlined, EyeOutlined, PayCircleOutlined, ReloadOutlined,
@@ -388,8 +388,8 @@ const BillPage: React.FC = () => {
                     },
                     {
                       title: '换电时间',
-                      dataIndex: 'swapAt',
-                      key: 'swapAt',
+                      dataIndex: 'swapDate',
+                      key: 'swapDate',
                       width: 170,
                       render: (v) => (
                         <Space size={4}>
@@ -407,7 +407,7 @@ const BillPage: React.FC = () => {
                         return (
                           <Space direction="vertical" size={0} style={{ lineHeight: 1.2 }}>
                             <Text strong className="flow-station">
-                              <EnvironmentOutlined style={{ color: '#1677ff' }} /> {st?.name || r.stationId}
+                              <EnvironmentOutlined style={{ color: '#1677ff' }} /> {r.stationName || (st && st.name) || r.stationId}
                             </Text>
                             {st && <Text type="secondary" style={{ fontSize: 11 }}>{st.address}</Text>}
                           </Space>

@@ -270,7 +270,7 @@ export const useAppStore = create<AppState>((set, get) => {
     sendRecallNotice: (id) => set((state) => {
       const next = {
         ...state,
-        recallNotices: state.recallNotices.map((n) => (n.id === id ? { ...n, status: 'sent', sentAt: dayjs().format('YYYY-MM-DD HH:mm:ss') } : n))
+        recallNotices: state.recallNotices.map((n) => (n.id === id ? { ...n, status: 'sent' as const, sentAt: dayjs().format('YYYY-MM-DD HH:mm:ss') } : n))
       };
       savePersisted(next);
       return next;
@@ -279,7 +279,7 @@ export const useAppStore = create<AppState>((set, get) => {
     completeRecallNotice: (id) => set((state) => {
       const next = {
         ...state,
-        recallNotices: state.recallNotices.map((n) => (n.id === id ? { ...n, status: 'completed' } : n))
+        recallNotices: state.recallNotices.map((n) => (n.id === id ? { ...n, status: 'completed' as const } : n))
       };
       savePersisted(next);
       return next;
@@ -389,7 +389,7 @@ export const useAppStore = create<AppState>((set, get) => {
     markRecallTaskCompleted: (taskId) => set((state) => {
       const next = {
         ...state,
-        recallTasks: state.recallTasks.map((t) => t.id === taskId ? { ...t, overallStatus: 'completed', completedAt: t.completedAt || dayjs().format('YYYY-MM-DD HH:mm:ss') } : t)
+        recallTasks: state.recallTasks.map((t) => t.id === taskId ? { ...t, overallStatus: 'completed' as const, completedAt: t.completedAt || dayjs().format('YYYY-MM-DD HH:mm:ss') } : t)
       };
       savePersisted(next);
       return next;
